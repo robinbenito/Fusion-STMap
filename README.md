@@ -2,7 +2,10 @@
 
 A GPU-accelerated ST-Map (UV remap) node for Blackmagic Design Fusion — the equivalent of Nuke's STMap node.
 
-![Fusion](https://img.shields.io/badge/Fusion-18%2B-blue) ![License](https://img.shields.io/badge/license-MIT-green) [![Buy Me a BitCoffee](https://img.shields.io/badge/Buy%20Me%20a%20BitCoffee-f7931a?logo=bitcoin&logoColor=black&color=f7931a&style=social&label=Useful%3F)](https://buymeabitcoffee.vercel.app/btc/bc1p6nrgd38nmx09lm2j8ql8wg58nlfsmsh2zxyapss7ljxxvj636c0swhuqdm?identifier=Buy+Me+a+BitCoffee&lightning=civicdrone297%40walletofsatoshi.com)
+![Fusion](https://img.shields.io/badge/Fusion-18%2B-blue) ![License](https://img.shields.io/badge/license-MIT-green) 
+
+[![Buy Me a BitCoffee](https://img.shields.io/badge/Buy%20Me%20a%20BitCoffee-f7931a?logo=bitcoin&logoColor=black&color=f7931a&style=social&label=Useful%3F)](https://buymeabitcoffee.vercel.app/btc/bc1p6nrgd38nmx09lm2j8ql8wg58nlfsmsh2zxyapss7ljxxvj636c0swhuqdm?identifier=Buy+Me+a+BitCoffee&lightning=civicdrone297%40walletofsatoshi.com)      
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?logo=buy-me-a-coffee&logoColor=black&style=social)](https://www.buymeacoffee.com/rgaston)
 
 ## What It Does
 
