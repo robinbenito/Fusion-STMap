@@ -35,7 +35,6 @@ STMapParams = [[
     int invert_u;
     int invert_v;
     int transparent_bg;
-    float mix_val;
     int compOrder;
 ]]
 
@@ -98,19 +97,6 @@ __KERNEL__ void STMapKernel(
         if (sy >= params->srcsize[1]) sy = params->srcsize[1] - 1;
         result = _tex2DVecN(src, sx, sy, params->compOrder);
         result.w = map_alpha;
-    }
-
-    // Mix
-    if (params->mix_val < 1.0f) {
-        // Corresponding source pixel for passthrough
-        int mx = (int)((float)x / (float)(params->mapsize[0] - 1) * (float)(params->srcsize[0] - 1) + 0.5f);
-        int my = (int)((float)y / (float)(params->mapsize[1] - 1) * (float)(params->srcsize[1] - 1) + 0.5f);
-        if (mx < 0) mx = 0;
-        if (mx >= params->srcsize[0]) mx = params->srcsize[0] - 1;
-        if (my < 0) my = 0;
-        if (my >= params->srcsize[1]) my = params->srcsize[1] - 1;
-        float4 orig = _tex2DVecN(src, mx, my, params->compOrder);
-        result = _mix(orig, result, to_float4_s(params->mix_val));
     }
 
     _tex2DVec4Write(dst, x, y, result);
@@ -195,16 +181,6 @@ function Create()
         INP_Default = 0.0,
     })
 
-    -- === Mix ===
-
-    InMix = self:AddInput("Mix", "Mix", {
-        LINKID_DataType = "Number",
-        INPID_InputControl = "SliderControl",
-        INP_Default = 1.0,
-        INP_MinScale = 0.0,
-        INP_MaxScale = 1.0,
-    })
-
     -- === Output ===
 
     OutImage = self:AddOutput("Output", "Output", {
@@ -229,7 +205,6 @@ function Process(req)
     local inv_u        = InInvertU:GetValue(req).Value
     local inv_v        = InInvertV:GetValue(req).Value
     local transparent_bg = InTransparentBG:GetValue(req).Value
-    local mix_val      = InMix:GetValue(req).Value
 
     -- Output matches ST-Map resolution
     local out = Image({IMG_Like = stmap, IMG_DeferAlloc = true})
@@ -253,7 +228,6 @@ function Process(req)
             params.invert_u  = inv_u
             params.invert_v  = inv_v
             params.transparent_bg = transparent_bg
-            params.mix_val   = mix_val
             params.compOrder = img:IsMask() and 1 or 15
 
             node:SetParamBlock(params)
@@ -319,20 +293,6 @@ function Process(req)
                 local sy = math.max(0, math.min(src_h - 1, v * (src_h - 1)))
                 img:SamplePixelB(sx, sy, sp)
                 sp.A = map_alpha
-            end
-
-            -- Mix
-            if mix_val < 1.0 then
-                local ox = math.max(0, math.min(src_w - 1, (x / (out_w - 1)) * (src_w - 1)))
-                local oy = math.max(0, math.min(src_h - 1, (y / (out_h - 1)) * (src_h - 1)))
-                local op = Pixel()
-                img:SamplePixelB(ox, oy, op)
-
-                local inv_mix = 1.0 - mix_val
-                sp.R = op.R * inv_mix + sp.R * mix_val
-                sp.G = op.G * inv_mix + sp.G * mix_val
-                sp.B = op.B * inv_mix + sp.B * mix_val
-                sp.A = op.A * inv_mix + sp.A * mix_val
             end
 
             out:SetPixel(x, y, sp)
