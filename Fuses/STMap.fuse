@@ -34,7 +34,7 @@ STMapParams = [[
     int v_channel;
     int invert_u;
     int invert_v;
-    int edge_mode;
+    int transparent_bg;
     float mix_val;
     int compOrder;
 ]]
@@ -45,30 +45,19 @@ STMapParams = [[
 
 STMapSource = [[
 
-// Edge modes
-#define EDGE_BLACK  0
-#define EDGE_CLAMP  1
-#define EDGE_TILE   2
-#define EDGE_MIRROR 3
+__DEVICE__ float4 channel_select_uv(float4 p, int u_ch, int v_ch) {
+    float u, v;
+    if      (u_ch == 0) u = p.x;
+    else if (u_ch == 1) u = p.y;
+    else if (u_ch == 2) u = p.z;
+    else                u = p.w;
 
-__DEVICE__ float apply_edge(float c, int mode) {
-    if (mode == EDGE_CLAMP) {
-        return _fminf(_fmaxf(c, 0.0f), 1.0f);
-    } else if (mode == EDGE_TILE) {
-        return c - _floor(c);
-    } else if (mode == EDGE_MIRROR) {
-        float t = c - _floor(c);
-        int period = (int)_floor(c);
-        return (period & 1) ? (1.0f - t) : t;
-    }
-    return c;
-}
+    if      (v_ch == 0) v = p.x;
+    else if (v_ch == 1) v = p.y;
+    else if (v_ch == 2) v = p.z;
+    else                v = p.w;
 
-__DEVICE__ float channel_select(float4 p, int ch) {
-    if      (ch == 0) return p.x;
-    else if (ch == 1) return p.y;
-    else if (ch == 2) return p.z;
-    else              return p.w;
+    return to_float4(u, v, 0.0f, 0.0f);
 }
 
 __KERNEL__ void STMapKernel(
@@ -81,37 +70,46 @@ __KERNEL__ void STMapKernel(
     if (x >= params->mapsize[0] || y >= params->mapsize[1])
         return;
 
-    // Read ST-Map at this output pixel (use normalized coords for sampling)
-    float2 norm_pos = to_float2(
-        ((float)x + 0.5f) / (float)params->mapsize[0],
-        ((float)y + 0.5f) / (float)params->mapsize[1]
-    );
-
-    float4 map_pixel = _tex2DVecN(map, norm_pos.x, norm_pos.y, params->compOrder);
+    // Read ST-Map at integer pixel coords (no sampler = raw float values preserved)
+    float4 map_pixel = _tex2DVecN(map, x, y, params->compOrder);
 
     // Extract U/V from selected channels
-    float u = channel_select(map_pixel, params->u_channel);
-    float v = channel_select(map_pixel, params->v_channel);
+    float4 uv = channel_select_uv(map_pixel, params->u_channel, params->v_channel);
+    float u = uv.x;
+    float v = uv.y;
 
     // Apply inversions
     if (params->invert_u) u = 1.0f - u;
     if (params->invert_v) v = 1.0f - v;
 
-    // Edge handling
+    // Use ST-Map alpha to mask invalid regions + out-of-range UV check
+    float map_alpha = map_pixel.w;
     float4 result;
-    if (params->edge_mode == EDGE_BLACK && (u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f)) {
-        result = to_float4(0.0f, 0.0f, 0.0f, 0.0f);
+    if (map_alpha < 0.001f || u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f) {
+        float bg_alpha = params->transparent_bg ? 0.0f : 1.0f;
+        result = to_float4(0.0f, 0.0f, 0.0f, bg_alpha);
     } else {
-        u = apply_edge(u, params->edge_mode);
-        v = apply_edge(v, params->edge_mode);
-
-        // Sample source at UV coords (hardware-filtered via texture sampler)
-        result = _tex2DVecN(src, u, v, params->compOrder);
+        // Convert normalized UV to source pixel coords (nearest neighbor)
+        int sx = (int)(u * (float)(params->srcsize[0] - 1) + 0.5f);
+        int sy = (int)(v * (float)(params->srcsize[1] - 1) + 0.5f);
+        if (sx < 0) sx = 0;
+        if (sx >= params->srcsize[0]) sx = params->srcsize[0] - 1;
+        if (sy < 0) sy = 0;
+        if (sy >= params->srcsize[1]) sy = params->srcsize[1] - 1;
+        result = _tex2DVecN(src, sx, sy, params->compOrder);
+        result.w = map_alpha;
     }
 
     // Mix
     if (params->mix_val < 1.0f) {
-        float4 orig = _tex2DVecN(src, norm_pos.x, norm_pos.y, params->compOrder);
+        // Corresponding source pixel for passthrough
+        int mx = (int)((float)x / (float)(params->mapsize[0] - 1) * (float)(params->srcsize[0] - 1) + 0.5f);
+        int my = (int)((float)y / (float)(params->mapsize[1] - 1) * (float)(params->srcsize[1] - 1) + 0.5f);
+        if (mx < 0) mx = 0;
+        if (mx >= params->srcsize[0]) mx = params->srcsize[0] - 1;
+        if (my < 0) my = 0;
+        if (my >= params->srcsize[1]) my = params->srcsize[1] - 1;
+        float4 orig = _tex2DVecN(src, mx, my, params->compOrder);
         result = _mix(orig, result, to_float4_s(params->mix_val));
     }
 
@@ -188,24 +186,13 @@ function Create()
         INP_Default = 0.0,
     })
 
-    -- === Sampling Controls ===
+    -- === Background ===
 
-    self:AddInput("Sampling", "SamplingLabel", {
+    InTransparentBG = self:AddInput("Transparent Background", "TransparentBG", {
         LINKID_DataType = "Number",
-        INPID_InputControl = "LabelControl",
-        INP_External = false,
-        INP_Passive = true,
-    })
-
-    InEdgeMode = self:AddInput("Edge Mode", "EdgeMode", {
-        LINKID_DataType = "Number",
-        INPID_InputControl = "ComboControl",
-        INP_Default = 0.0,
+        INPID_InputControl = "CheckboxControl",
         INP_Integer = true,
-        { CCS_AddString = "Black", },
-        { CCS_AddString = "Clamp", },
-        { CCS_AddString = "Tile", },
-        { CCS_AddString = "Mirror", },
+        INP_Default = 0.0,
     })
 
     -- === Mix ===
@@ -237,12 +224,12 @@ function Process(req)
     if img == nil or stmap == nil then return end
 
     -- Read control values
-    local u_ch      = InUChannel:GetValue(req).Value
-    local v_ch      = InVChannel:GetValue(req).Value
-    local inv_u     = InInvertU:GetValue(req).Value
-    local inv_v     = InInvertV:GetValue(req).Value
-    local edge_mode = InEdgeMode:GetValue(req).Value
-    local mix_val   = InMix:GetValue(req).Value
+    local u_ch    = InUChannel:GetValue(req).Value
+    local v_ch    = InVChannel:GetValue(req).Value
+    local inv_u        = InInvertU:GetValue(req).Value
+    local inv_v        = InInvertV:GetValue(req).Value
+    local transparent_bg = InTransparentBG:GetValue(req).Value
+    local mix_val      = InMix:GetValue(req).Value
 
     -- Output matches ST-Map resolution
     local out = Image({IMG_Like = stmap, IMG_DeferAlloc = true})
@@ -259,19 +246,17 @@ function Process(req)
         if node then
             local params = node:GetParamBlock(STMapParams)
 
-            params.srcsize  = { img.DataWindow:Width(), img.DataWindow:Height() }
-            params.mapsize  = { stmap.DataWindow:Width(), stmap.DataWindow:Height() }
+            params.srcsize   = { img.DataWindow:Width(), img.DataWindow:Height() }
+            params.mapsize   = { stmap.DataWindow:Width(), stmap.DataWindow:Height() }
             params.u_channel = u_ch
             params.v_channel = v_ch
             params.invert_u  = inv_u
             params.invert_v  = inv_v
-            params.edge_mode = edge_mode
+            params.transparent_bg = transparent_bg
             params.mix_val   = mix_val
             params.compOrder = img:IsMask() and 1 or 15
 
             node:SetParamBlock(params)
-
-            node:AddSampler("RowSampler", TEX_FILTER_MODE_LINEAR, TEX_ADDRESS_MODE_CLAMP, TEX_NORMALIZED_COORDS_TRUE)
 
             node:AddInput("src", img)
             node:AddInput("map", stmap)
@@ -283,95 +268,74 @@ function Process(req)
 
     if not ok then
         print("[STMap] GPU failed, using CPU: " .. tostring(err))
+    elseif success then
+        -- GPU succeeded
+        OutImage:Set(req, out)
+        return
     end
 
     -- ========================================================================
-    -- CPU Fallback (GetPixel/SamplePixelB + SetPixel)
+    -- CPU Fallback
     -- ========================================================================
 
-    if not success then
-        -- Allocate output for CPU path
-        out = Image({IMG_Like = stmap})
+    out = Image({IMG_Like = stmap})
 
-        local src_w = img.Width
-        local src_h = img.Height
-        local out_w = out.Width
-        local out_h = out.Height
 
-        local mp = Pixel()
-        local sp = Pixel()
+    local src_w = img.Width
+    local src_h = img.Height
+    local out_w = out.Width
+    local out_h = out.Height
 
-        for y = 0, out_h - 1 do
-            for x = 0, out_w - 1 do
-                -- Read ST-Map at current output pixel
-                stmap:GetPixel(x, y, mp)
+    local mp = Pixel()
+    local sp = Pixel()
 
-                -- Channel selection
-                local u, v
-                if     u_ch == 0 then u = mp.R
-                elseif u_ch == 1 then u = mp.G
-                elseif u_ch == 2 then u = mp.B
-                else                  u = mp.A end
+    for y = 0, out_h - 1 do
+        for x = 0, out_w - 1 do
+            stmap:GetPixel(x, y, mp)
 
-                if     v_ch == 0 then v = mp.R
-                elseif v_ch == 1 then v = mp.G
-                elseif v_ch == 2 then v = mp.B
-                else                  v = mp.A end
+            -- Channel selection
+            local u, v
+            if     u_ch == 0 then u = mp.R
+            elseif u_ch == 1 then u = mp.G
+            elseif u_ch == 2 then u = mp.B
+            else                  u = mp.A end
 
-                -- Apply inversions
-                if inv_u == 1 then u = 1.0 - u end
-                if inv_v == 1 then v = 1.0 - v end
+            if     v_ch == 0 then v = mp.R
+            elseif v_ch == 1 then v = mp.G
+            elseif v_ch == 2 then v = mp.B
+            else                  v = mp.A end
 
-                -- Edge handling
-                local out_of_bounds = false
-                if edge_mode == 0 and (u < 0.0 or u > 1.0 or v < 0.0 or v > 1.0) then
-                    out_of_bounds = true
-                elseif edge_mode == 1 then
-                    u = math.max(0.0, math.min(1.0, u))
-                    v = math.max(0.0, math.min(1.0, v))
-                elseif edge_mode == 2 then
-                    u = u - math.floor(u)
-                    v = v - math.floor(v)
-                elseif edge_mode == 3 then
-                    local tu = u - math.floor(u)
-                    local pu = math.floor(u)
-                    u = (pu % 2 == 1) and (1.0 - tu) or tu
-                    local tv = v - math.floor(v)
-                    local pv = math.floor(v)
-                    v = (pv % 2 == 1) and (1.0 - tv) or tv
-                end
+            -- Apply inversions
+            if inv_u == 1 then u = 1.0 - u end
+            if inv_v == 1 then v = 1.0 - v end
 
-                if out_of_bounds then
-                    sp.R, sp.G, sp.B, sp.A = 0, 0, 0, 0
-                else
-                    -- Convert normalized coords to source pixel coords
-                    local sx = u * (src_w - 1)
-                    local sy = v * (src_h - 1)
-
-                    -- Bilinear sampling via Fusion's built-in SamplePixelB
-                    sx = math.max(0, math.min(src_w - 1, sx))
-                    sy = math.max(0, math.min(src_h - 1, sy))
-                    img:SamplePixelB(sx, sy, sp)
-                end
-
-                -- Mix
-                if mix_val < 1.0 then
-                    local norm_x = x / (out_w - 1) * (src_w - 1)
-                    local norm_y = y / (out_h - 1) * (src_h - 1)
-                    local ox = math.max(0, math.min(src_w - 1, norm_x))
-                    local oy = math.max(0, math.min(src_h - 1, norm_y))
-                    local op = Pixel()
-                    img:SamplePixelB(ox, oy, op)
-
-                    local inv_mix = 1.0 - mix_val
-                    sp.R = op.R * inv_mix + sp.R * mix_val
-                    sp.G = op.G * inv_mix + sp.G * mix_val
-                    sp.B = op.B * inv_mix + sp.B * mix_val
-                    sp.A = op.A * inv_mix + sp.A * mix_val
-                end
-
-                out:SetPixel(x, y, sp)
+            -- Use ST-Map alpha to mask invalid regions + out-of-range UV check
+            local map_alpha = mp.A
+            if map_alpha < 0.001 or u < 0.0 or u > 1.0 or v < 0.0 or v > 1.0 then
+                local bg_alpha = transparent_bg == 1 and 0 or 1
+                sp.R, sp.G, sp.B, sp.A = 0, 0, 0, bg_alpha
+            else
+                local sx = math.max(0, math.min(src_w - 1, u * (src_w - 1)))
+                local sy = math.max(0, math.min(src_h - 1, v * (src_h - 1)))
+                img:SamplePixelB(sx, sy, sp)
+                sp.A = map_alpha
             end
+
+            -- Mix
+            if mix_val < 1.0 then
+                local ox = math.max(0, math.min(src_w - 1, (x / (out_w - 1)) * (src_w - 1)))
+                local oy = math.max(0, math.min(src_h - 1, (y / (out_h - 1)) * (src_h - 1)))
+                local op = Pixel()
+                img:SamplePixelB(ox, oy, op)
+
+                local inv_mix = 1.0 - mix_val
+                sp.R = op.R * inv_mix + sp.R * mix_val
+                sp.G = op.G * inv_mix + sp.G * mix_val
+                sp.B = op.B * inv_mix + sp.B * mix_val
+                sp.A = op.A * inv_mix + sp.A * mix_val
+            end
+
+            out:SetPixel(x, y, sp)
         end
     end
 

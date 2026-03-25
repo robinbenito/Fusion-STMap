@@ -43,8 +43,9 @@ Restart Fusion / DaVinci Resolve. The node appears under **Transform > Distort >
 | **V Channel** | Which ST-Map channel drives vertical lookup (default: Green) |
 | **Invert U** | Flip horizontal axis |
 | **Invert V** | Flip vertical axis — enable for ST-Maps from After Effects |
-| **Edge Mode** | Black (transparent outside bounds), Clamp, Tile, or Mirror |
 | **Mix** | Blend between original and warped (0 = passthrough, 1 = full warp) |
+
+Out-of-range UV coordinates (outside 0–1) produce transparent black.
 
 ## Requirements
 
