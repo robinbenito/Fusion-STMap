@@ -7,10 +7,15 @@ and warps the source by sampling at the coordinates encoded in the map.
 
 GPU-accelerated via DVIPComputeNode with CPU fallback.
 
-Installation:
+Installation (Fusion Studio):
   macOS:   ~/Library/Application Support/Blackmagic Design/Fusion/Fuses/
   Windows: %AppData%/Blackmagic Design/Fusion/Fuses/
   Linux:   ~/.fusion/BlackmagicDesign/Fusion/Fuses/
+
+Installation (DaVinci Resolve):
+  macOS:   ~/Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/Fuses/
+  Windows: %AppData%/Blackmagic Design/DaVinci Resolve/Fusion/Fuses/
+  Linux:   ~/.local/share/DaVinciResolve/Fusion/Fuses/
 --]]--
 
 FuRegisterClass("STMap", CT_Tool, {

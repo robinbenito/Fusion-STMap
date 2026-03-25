@@ -18,13 +18,23 @@ Accepts a source image and a float ST-Map (where Red = U and Green = V encode no
 
 ## Installation
 
-Copy `Fuses/STMap.fuse` to your Fusion Fuses directory:
+Copy `Fuses/STMap.fuse` to your Fuses directory:
+
+### Fusion Studio
 
 | OS | Path |
 |----|------|
 | **macOS** | `~/Library/Application Support/Blackmagic Design/Fusion/Fuses/` |
 | **Windows** | `%AppData%\Blackmagic Design\Fusion\Fuses\` |
 | **Linux** | `~/.fusion/BlackmagicDesign/Fusion/Fuses/` |
+
+### DaVinci Resolve (Fusion Page)
+
+| OS | Path |
+|----|------|
+| **macOS** | `~/Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/Fuses/` |
+| **Windows** | `%AppData%\Blackmagic Design\DaVinci Resolve\Fusion\Fuses\` |
+| **Linux** | `~/.local/share/DaVinciResolve/Fusion/Fuses/` |
 
 Restart Fusion / DaVinci Resolve. The node appears under **Transform > Distort > ST-Map** (search shortcut: `STM`).
 
@@ -43,9 +53,7 @@ Restart Fusion / DaVinci Resolve. The node appears under **Transform > Distort >
 | **V Channel** | Which ST-Map channel drives vertical lookup (default: Green) |
 | **Invert U** | Flip horizontal axis |
 | **Invert V** | Flip vertical axis — enable for ST-Maps from After Effects |
-| **Mix** | Blend between original and warped (0 = passthrough, 1 = full warp) |
-
-Out-of-range UV coordinates (outside 0–1) produce transparent black.
+| **Transparent Background** | When checked, out-of-range areas are transparent (alpha=0) for compositing. Default is opaque black. |
 
 ## Requirements
 
